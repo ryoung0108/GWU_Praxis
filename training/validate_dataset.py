@@ -1,7 +1,7 @@
 
 """
 Praxis Dataset Validation Utility
-Version: 0.5
+Version: 0.6
 Purpose: Read and verify YOLO dataset configuration.
 """
 
@@ -9,6 +9,8 @@ import argparse
 from pathlib import Path
 import yaml
 import math
+import hashlib
+from collections import defaultdict
 
 
 def load_dataset_config(dataset_path):
@@ -230,6 +232,109 @@ def validate_annotations(dataset_path):
     return results
 
 
+def calculate_sha256(file_path):
+
+    sha256 = hashlib.sha256()
+
+    with file_path.open("rb") as file:
+
+        while chunk := file.read(1024 * 1024):
+            sha256.update(chunk)
+
+    return sha256.hexdigest()
+
+
+def analyze_dataset_storage(dataset_path, config):
+
+    image_extensions = {
+        ".jpg", ".jpeg", ".png",
+        ".bmp", ".webp", ".tif", ".tiff"
+    }
+
+    image_hashes = defaultdict(list)
+    storage = {}
+
+    for split in ["train", "val", "test"]:
+
+        image_dir = dataset_path / config[split]
+        label_dir = dataset_path / "labels" / split
+
+        image_bytes = 0
+        label_bytes = 0
+
+        print(f"Analyzing {split} files...", flush=True)
+
+        for file in sorted(image_dir.rglob("*")):
+
+            if not file.is_file():
+                continue
+
+            if file.suffix.lower() not in image_extensions:
+                continue
+
+            image_bytes += file.stat().st_size
+
+            file_hash = calculate_sha256(file)
+
+            image_hashes[file_hash].append({
+                "split": split,
+                "file": file.relative_to(
+                    dataset_path
+                ).as_posix()
+            })
+
+        for file in label_dir.rglob("*"):
+
+            if file.is_file() and file.suffix.lower() == ".txt":
+                label_bytes += file.stat().st_size
+
+        storage[split] = {
+            "image_bytes": image_bytes,
+            "label_bytes": label_bytes,
+            "total_bytes": image_bytes + label_bytes
+        }
+
+    within_split_duplicates = []
+    cross_split_duplicates = []
+
+    for file_hash, files in image_hashes.items():
+
+        if len(files) < 2:
+            continue
+
+        splits = {entry["split"] for entry in files}
+
+        if len(splits) > 1:
+
+            cross_split_duplicates.append({
+                "sha256": file_hash,
+                "files": files
+            })
+
+        for split in sorted(splits):
+
+            same_split = [
+                entry for entry in files
+                if entry["split"] == split
+            ]
+
+            if len(same_split) > 1:
+
+                within_split_duplicates.append({
+                    "sha256": file_hash,
+                    "split": split,
+                    "files": same_split
+                })
+
+    return {
+        "storage": storage,
+        "unique_images": len(image_hashes),
+        "within_split_duplicates": within_split_duplicates,
+        "cross_split_duplicates": cross_split_duplicates
+    }
+
+
+
 def main():
 
     parser = argparse.ArgumentParser(
@@ -444,6 +549,77 @@ def main():
         print("FAIL: Class count discrepancy.")
         raise SystemExit(1)
 
+    
+    print("\nDATASET STORAGE AND DUPLICATE ANALYSIS")
+    print("=" * 60)
+
+    analysis = analyze_dataset_storage(
+        dataset_path, config
+    )
+
+    print(
+        f"\n{'Split':<10}"
+        f"{'Images MiB':>15}"
+        f"{'Labels MiB':>15}"
+        f"{'Total MiB':>15}"
+    )
+
+    print("-" * 55)
+
+    total_bytes = 0
+
+    for split, sizes in analysis["storage"].items():
+
+        print(
+            f"{split:<10}"
+            f"{sizes['image_bytes'] / 1024**2:>15,.2f}"
+            f"{sizes['label_bytes'] / 1024**2:>15,.2f}"
+            f"{sizes['total_bytes'] / 1024**2:>15,.2f}"
+        )
+
+        total_bytes += sizes["total_bytes"]
+
+    print("-" * 55)
+
+    print(f"Total storage: {total_bytes / 1024**3:.3f} GiB")
+
+    print("\nDUPLICATE IMAGE ANALYSIS")
+    print("=" * 60)
+
+    within = analysis["within_split_duplicates"]
+    cross = analysis["cross_split_duplicates"]
+
+    print(
+        f"Unique image hashes: "
+        f"{analysis['unique_images']:,}"
+    )
+
+    print(f"Within-split duplicate groups: {len(within):,}")
+    print(f"Cross-split duplicate groups: {len(cross):,}")
+
+    for group in within[:10]:
+
+        print("\nWithin-split duplicate:")
+
+        for entry in group["files"][:10]:
+            print(f"  {entry['file']}")
+
+    for group in cross[:10]:
+
+        print("\nCross-split duplicate:")
+
+        for entry in group["files"][:10]:
+            print(f"  {entry['file']}")
+
+    if cross:
+        print("\nFAIL: Exact cross-split duplicates detected.")
+        raise SystemExit(1)
+
+    elif within:
+        print("\nWARNING: Within-split duplicates detected.")
+
+    else:
+        print("\nPASS: No exact duplicate images detected.")
 
 
 if __name__ == "__main__":
