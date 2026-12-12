@@ -1,7 +1,7 @@
 
 """
 Praxis Dataset Validation Utility
-Version: 0.4.1
+Version: 0.5
 Purpose: Read and verify YOLO dataset configuration.
 """
 
@@ -125,6 +125,10 @@ def validate_annotations(dataset_path):
         empty_files = 0
         errors = []
 
+        class_counts = {
+            digit: 0 for digit in range(10)
+        }
+
         for file in sorted(label_dir.rglob("*")):
 
             if not file.is_file():
@@ -206,6 +210,7 @@ def validate_annotations(dataset_path):
                         )
 
                     valid_count += 1
+                    class_counts[class_id] += 1
 
                 except ValueError as error:
 
@@ -218,7 +223,8 @@ def validate_annotations(dataset_path):
             "annotations": annotation_count,
             "valid": valid_count,
             "empty_files": empty_files,
-            "errors": errors
+            "errors": errors,
+            "class_counts": class_counts
         }
 
     return results
@@ -380,6 +386,64 @@ def main():
     else:
         print(f"FAIL: {total_errors} annotation errors.")
         raise SystemExit(1)
+
+    
+    print("\nDIGIT CLASS DISTRIBUTION")
+    print("=" * 60)
+
+    print(
+        f"{'Digit':<10}"
+        f"{'Train':>12}"
+        f"{'Val':>12}"
+        f"{'Test':>12}"
+        f"{'Total':>12}"
+    )
+
+    print("-" * 58)
+
+    grand_total = 0
+
+    for digit in range(10):
+
+        train_count = annotation_results[
+            "train"
+        ]["class_counts"][digit]
+
+        val_count = annotation_results[
+            "val"
+        ]["class_counts"][digit]
+
+        test_count = annotation_results[
+            "test"
+        ]["class_counts"][digit]
+
+        total = train_count + val_count + test_count
+
+        grand_total += total
+
+        print(
+            f"{digit:<10}"
+            f"{train_count:>12,}"
+            f"{val_count:>12,}"
+            f"{test_count:>12,}"
+            f"{total:>12,}"
+        )
+
+    print("-" * 58)
+
+    print(f"Total annotated digits: {grand_total:,}")
+
+    expected_total = sum(
+        counts["valid"]
+        for counts in annotation_results.values()
+    )
+
+    if grand_total == expected_total:
+        print("PASS: Class counts match annotation counts.")
+    else:
+        print("FAIL: Class count discrepancy.")
+        raise SystemExit(1)
+
 
 
 if __name__ == "__main__":
