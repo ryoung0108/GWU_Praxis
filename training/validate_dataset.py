@@ -1,13 +1,14 @@
 
 """
 Praxis Dataset Validation Utility
-Version: 0.2
+Version: 0.4.1
 Purpose: Read and verify YOLO dataset configuration.
 """
 
 import argparse
 from pathlib import Path
 import yaml
+import math
 
 
 def load_dataset_config(dataset_path):
@@ -109,6 +110,118 @@ def validate_image_label_pairs(dataset_path, config):
 
     return results
 
+
+def validate_annotations(dataset_path):
+
+    results = {}
+    tolerance = 0.000001
+
+    for split in ["train", "val", "test"]:
+
+        label_dir = dataset_path / "labels" / split
+
+        annotation_count = 0
+        valid_count = 0
+        empty_files = 0
+        errors = []
+
+        for file in sorted(label_dir.rglob("*")):
+
+            if not file.is_file():
+                continue
+
+            if file.suffix.lower() != ".txt":
+                continue
+
+            lines = file.read_text(
+                encoding="utf-8-sig"
+            ).splitlines()
+
+            lines = [
+                line for line in lines
+                if line.strip()
+            ]
+  
+            if not lines:
+                empty_files += 1
+
+                if not file.stem.startswith(
+                    f"{split}_negative_"
+                ):
+                    errors.append(
+                        f"{file}: Unexpected empty annotation"
+                    )
+
+                continue
+
+
+            for line_number, line in enumerate(lines, 1):
+
+                annotation_count += 1
+
+                try:
+
+                    values = line.split()
+
+                    if len(values) != 5:
+                        raise ValueError(
+                            "Expected five values"
+                        )
+
+                    class_id = int(values[0])
+
+                    if not 0 <= class_id <= 9:
+                        raise ValueError(
+                            "Invalid class ID"
+                        )
+
+                    x, y, w, h = map(float, values[1:])
+
+                    if not all(
+                        math.isfinite(v)
+                        for v in [x, y, w, h]
+                    ):
+                        raise ValueError(
+                            "Non-finite coordinate"
+                        )
+
+                    if not (0 <= x <= 1 and 0 <= y <= 1):
+                        raise ValueError(
+                            "Invalid center coordinates"
+                        )
+
+                    if not (0 < w <= 1 and 0 < h <= 1):
+                        raise ValueError(
+                            "Invalid width or height"
+                        )
+
+                    if (
+                        x - w / 2 < -tolerance
+                        or x + w / 2 > 1 + tolerance
+                        or y - h / 2 < -tolerance
+                        or y + h / 2 > 1 + tolerance
+                    ):
+                        raise ValueError(
+                            "Bounding box outside image"
+                        )
+
+                    valid_count += 1
+
+                except ValueError as error:
+
+                    errors.append(
+                        f"{file}, annotation "
+                        f"{line_number}: {error}"
+                    )
+
+        results[split] = {
+            "annotations": annotation_count,
+            "valid": valid_count,
+            "empty_files": empty_files,
+            "errors": errors
+        }
+
+    return results
 
 
 def main():
@@ -221,6 +334,51 @@ def main():
         print("PASS: All image-label names match.")
     else:
         print(f"FAIL: {total_errors} pairing errors.")
+        raise SystemExit(1)
+
+    
+    annotation_results = validate_annotations(
+        dataset_path
+    )
+
+    print("\nANNOTATION VALIDATION")
+    print("=" * 60)
+
+    print(
+        f"{'Split':<10}"
+        f"{'Objects':>12}"
+        f"{'Valid':>12}"
+        f"{'Empty':>10}"
+        f"{'Errors':>10}"
+    )
+
+    print("-" * 54)
+
+    total_errors = 0
+
+    for split, counts in annotation_results.items():
+
+        error_count = len(counts["errors"])
+
+        print(
+            f"{split:<10}"
+            f"{counts['annotations']:>12,}"
+            f"{counts['valid']:>12,}"
+            f"{counts['empty_files']:>10,}"
+            f"{error_count:>10,}"
+        )
+
+        total_errors += error_count
+
+        for error in counts["errors"][:10]:
+            print(f"  {error}")
+
+    print("-" * 54)
+
+    if total_errors == 0:
+        print("PASS: All annotations are valid.")
+    else:
+        print(f"FAIL: {total_errors} annotation errors.")
         raise SystemExit(1)
 
 
