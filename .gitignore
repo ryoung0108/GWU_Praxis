@@ -219,3 +219,9 @@ __marimo__/
 
 # Generated training configurations
 configs/generated/
+
+# Downloaded pretrained YOLOv8 weights
+/yolov8n.pt
+/yolov8s.pt
+/yolov8m.pt
+/yolov8l.pt
