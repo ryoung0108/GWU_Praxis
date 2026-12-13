@@ -1,0 +1,117 @@
+
+# GWU Praxis YOLOv8 Training Configuration
+# Version: 1.0
+# Dataset baseline: dataset-v1.0
+# Date: 2026-12-13
+
+experiment:
+  name: pegasus_baseline
+  dataset_version: dataset-v1.0
+
+models:
+  - n
+  - s
+  - m
+  - l
+
+# Parameters common to all training stages
+
+common:
+  task: detect
+  optimizer: AdamW
+
+  pretrained: true
+  deterministic: true
+  amp: true
+  cache: false
+  rect: false
+
+  save: true
+  save_period: 5
+  plots: true
+  val: true
+
+  cos_lr: true
+  lrf: 0.01
+  momentum: 0.937
+  weight_decay: 0.0005
+
+  warmup_epochs: 3.0
+  warmup_momentum: 0.8
+  warmup_bias_lr: 0.1
+
+  box: 7.5
+  cls: 0.5
+  dfl: 1.5
+  nbs: 64
+
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0
+  fliplr: 0.0
+
+  mosaic: 0.0
+  mixup: 0.0
+  copy_paste: 0.0
+  close_mosaic: 10
+
+  iou: 0.7
+  max_det: 300
+
+# Stage-specific training parameters
+
+stages:
+
+  stage1:
+    name: generic_digits
+    dataset: generic_digits
+
+    epochs: 30
+    patience: 7
+    batch: 32
+    imgsz: 256
+    lr0: 0.001
+    seed: 8599
+
+    hsv_h: 0.01
+    hsv_s: 0.3
+    hsv_v: 0.3
+    degrees: 0.0
+    translate: 0.02
+    scale: 0.1
+
+  stage2:
+    name: field_crops
+    dataset: field_crops
+
+    epochs: 20
+    patience: 5
+    batch: 32
+    imgsz: 256
+    lr0: 0.0005
+    seed: 42
+
+    hsv_h: 0.015
+    hsv_s: 0.7
+    hsv_v: 0.4
+    degrees: 2.0
+    translate: 0.03
+    scale: 0.1
+
+  stage3:
+    name: full_board
+    dataset: full_board
+
+    epochs: 20
+    patience: 5
+    batch: 4
+    imgsz: 1280
+    lr0: 0.0002
+    seed: 42
+
+    hsv_h: 0.015
+    hsv_s: 0.7
+    hsv_v: 0.4
+    degrees: 1.0
+    translate: 0.02
+    scale: 0.1
