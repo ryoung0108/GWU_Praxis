@@ -11,6 +11,8 @@
 #SBATCH --time=24:00:00
 #SBATCH --output=/SEAS/groups/seas_online/ryoung/praxis/logs/%x_%j.out
 #SBATCH --error=/SEAS/groups/seas_online/ryoung/praxis/logs/%x_%j.err
+#SBATCH --mail-type=BEGIN,END,FAIL,TIME_LIMIT
+#SBATCH --mail-user=ryoung0108@yahoo.com
 
 set -euo pipefail
 
